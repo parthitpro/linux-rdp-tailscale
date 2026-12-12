@@ -316,8 +316,10 @@ jobs:
 
           # --- Make the xrdp login window as painless as possible ---
           # 1. Pre-fill abc / 123 so nothing has to be typed
-          # 2. Keep only the Xorg session (no confusing module dropdown)
+          # 2. Keep only the Xorg session module (no confusing module dropdown)
           # 3. Hide the old "connecting" window and title the login "Ubuntu 24.04"
+          # IMPORTANT: keep [Globals], [Logging], [LoggingPerLogger] and [Channels].
+          # xrdp exits at startup if the logging section is gone.
           sudo python3 - <<'PY'
           import re, pathlib
           p = pathlib.Path('/etc/xrdp/xrdp.ini')
@@ -341,22 +343,31 @@ jobs:
           txt = set_in(txt, 'Xorg', 'username', 'abc')
           txt = set_in(txt, 'Xorg', 'password', '123')
 
-          # Drop every module except [Xorg] so there is only one session to pick
-          globals_block = re.search(r'(?sm)^\[Globals\].*?(?=^\[)', txt).group(0).rstrip('\n')
-          xorg_block = re.search(r'(?sm)^\[Xorg\].*?(?=^\[(?!Xorg\])|\Z)', txt).group(0).rstrip('\n')
-          p.write_text(globals_block + '\n\n' + xorg_block + '\n')
+          # Drop only the alternative connection modules, keep every other section
+          drop = {'Xvnc', 'X11rdp', 'vnc-any', 'sesman-any', 'neutrinordp-any', 'console'}
+          parts = re.split(r'(?m)^(?=\[[^\]\r\n]+\][ \t]*$)', txt)
+          kept = []
+          for part in parts:
+              m = re.match(r'^\[([^\]]+)\]', part)
+              if m and m.group(1) in drop:
+                  continue
+              kept.append(part)
+          new = ''.join(kept)
+          if '[Globals]' in new and '[Xorg]' in new and '[Logging' in new:
+              p.write_text(new)
+              print('xrdp.ini updated')
+          else:
+              print('refusing to write: expected sections missing')
           PY
 
-          # The login screen needs a user that actually has a session dir
-          sudo -u abc test -d /home/abc || true
-
           sudo systemctl enable xrdp
-          sudo systemctl restart xrdp
+          sudo systemctl restart xrdp || true
           sleep 2
-          sudo systemctl --no-pager --full status xrdp | head -n 20 || true
+          sudo systemctl --no-pager --full status xrdp | head -n 25 || true
+          sudo journalctl -u xrdp -n 40 --no-pager || true
           sudo ss -ltnp | grep 3389 || true
-          echo '--- xrdp.ini (Xorg + Globals highlights) ---'
-          sudo grep -E '^\[|^username=|^password=|^ls_title=|^hidelogwindow=' /etc/xrdp/xrdp.ini || true
+          echo '--- xrdp.ini sections ---'
+          sudo grep -E '^\[' /etc/xrdp/xrdp.ini || true
 
       - name: Connect the runner to Tailscale
         uses: tailscale/github-action@v2
