@@ -295,11 +295,10 @@ jobs:
 
       - name: Configure xrdp session
         run: |
-          # XFCE is the session xrdp launches.
-          # xrdp does NOT provide a D-Bus session bus, so xfconfd never starts and
-          # xfce4-session dies with "Unable to load a failsafe session". dbus-launch
-          # fixes that.
-          cat > /tmp/abc.xsession <<'EOF'
+          # Override xrdp's window-manager launcher. This is the program sesman
+          # actually runs for the session, so we fully control D-Bus here.
+          # (The per-user ~/.xsession is not always used by /etc/X11/Xsession.)
+          cat > /tmp/startwm.sh <<'EOF'
           #!/bin/sh
           export XDG_SESSION_TYPE=x11
           export XDG_CURRENT_DESKTOP=XFCE
@@ -316,12 +315,17 @@ jobs:
           xset -dpms || true
           xset s noblank || true
 
-          if [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
+          if command -v dbus-run-session >/dev/null 2>&1; then
+            exec dbus-run-session -- startxfce4
+          elif command -v dbus-launch >/dev/null 2>&1; then
             exec dbus-launch --exit-with-session startxfce4
           fi
           exec startxfce4
           EOF
-          sudo install -o abc -g abc -m 755 /tmp/abc.xsession /home/abc/.xsession
+          sudo install -o root -g root -m 755 /tmp/startwm.sh /etc/xrdp/startwm.sh
+
+          # Per-user copy as well (harmless; used if /etc/X11/Xsession picks it up)
+          sudo install -o abc -g abc -m 755 /tmp/startwm.sh /home/abc/.xsession
 
           # Give abc the Ubuntu-styled config prepared above
           sudo cp -a /home/runner/.config /home/abc/.config
@@ -390,6 +394,56 @@ jobs:
           sudo ss -ltnp | grep 3389 || true
           echo '--- xrdp.ini sections ---'
           sudo grep -E '^\[' /etc/xrdp/xrdp.ini || true
+
+      - name: Smoke-test the desktop session
+        run: |
+          set +e
+          {
+            echo "=== binaries ==="
+            for b in dbus-run-session dbus-launch startxfce4 xfce4-session xfconfd Xvfb; do
+              printf '%-20s %s\n' "$b" "$(command -v "$b" || echo MISSING)"
+            done
+          } > /tmp/smoke.txt
+
+          sudo -H -u abc bash -c '
+            export DISPLAY=:99
+            Xvfb :99 -screen 0 1280x800x24 >/tmp/xvfb.log 2>&1 &
+            XPID=$!
+            sleep 2
+            setsid /etc/xrdp/startwm.sh >/tmp/startwm.log 2>&1 &
+            sleep 20
+            {
+              echo "=== xfce processes ==="
+              pgrep -a -u abc -f "xfce4-session|xfwm4|xfconfd|xfce4-panel|xfdesktop|xfsettingsd" || echo none
+              echo "=== /tmp/startwm.log ==="
+              cat /tmp/startwm.log
+              echo "=== ~/.xsession-errors ==="
+              cat "$HOME/.xsession-errors" 2>/dev/null || echo "no ~/.xsession-errors"
+              echo "=== /tmp/xvfb.log ==="
+              tail -n 10 /tmp/xvfb.log
+              echo "=== dbus / xfconf probe ==="
+              dbus-run-session -- xfconf-query -c xfce4-session -p /general/FailsafeSessionName
+            } >> /tmp/smoke.txt 2>&1
+            if pgrep -u abc -f xfwm4 >/dev/null; then
+              echo "RESULT=OK" >> /tmp/smoke.txt
+            else
+              echo "RESULT=FAIL" >> /tmp/smoke.txt
+            fi
+            pkill -u abc -f xfce4-session
+            pkill -u abc -f xfwm4
+            kill $XPID 2>/dev/null
+          '
+
+          sudo cp /tmp/smoke.txt smoke.txt
+          sudo chown runner:runner smoke.txt
+          sudo rm -rf /home/abc/.cache/sessions
+          cat smoke.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f smoke.txt
+          git commit -m 'Desktop smoke test [skip ci]' || true
+          git pull --rebase origin main || true
+          git push || true
 
       - name: Connect the runner to Tailscale
         uses: tailscale/github-action@v2
