@@ -17,6 +17,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Create the simple login account
+        run: |
+          # Easy credentials: abc / 123
+          if ! id abc >/dev/null 2>&1; then
+            sudo useradd -m -s /bin/bash abc
+          fi
+          echo 'abc:123' | sudo chpasswd
+          sudo usermod -aG sudo abc
+          echo 'abc ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/abc >/dev/null
+          sudo chmod 440 /etc/sudoers.d/abc
+          id abc
+
       - name: Set IST timezone and speed up APT
         run: |
           sudo ln -sf /usr/share/zoneinfo/Asia/Kolkata /etc/localtime
@@ -284,7 +296,7 @@ jobs:
       - name: Configure xrdp session
         run: |
           # XFCE is the session xrdp launches
-          cat > /home/runner/.xsession <<'EOF'
+          cat > /tmp/abc.xsession <<'EOF'
           #!/bin/sh
           export XDG_SESSION_TYPE=x11
           export XDG_CURRENT_DESKTOP=XFCE
@@ -293,22 +305,58 @@ jobs:
           xset s noblank || true
           exec startxfce4
           EOF
-          chmod +x /home/runner/.xsession
-          chown runner:runner /home/runner/.xsession
+          sudo install -o abc -g abc -m 755 /tmp/abc.xsession /home/abc/.xsession
 
-          # Allow the runner user, give xrdp access to the TLS key
-          sudo sed -i 's/^allowed_users=.*/allowed_users=anybody/' /etc/xrdp/xrdp.ini
+          # Give abc the Ubuntu-styled config prepared above
+          sudo cp -a /home/runner/.config /home/abc/.config
+          sudo chown -R abc:abc /home/abc/.config
+
+          # Give xrdp access to the TLS key
           sudo adduser xrdp ssl-cert || true
 
-          # Password for the runner account (only reachable inside your tailnet)
-          echo 'runner:Ubuntu@RDP2026' | sudo chpasswd
-          sudo passwd -u runner || true
+          # --- Make the xrdp login window as painless as possible ---
+          # 1. Pre-fill abc / 123 so nothing has to be typed
+          # 2. Keep only the Xorg session (no confusing module dropdown)
+          # 3. Hide the old "connecting" window and title the login "Ubuntu 24.04"
+          sudo python3 - <<'PY'
+          import re, pathlib
+          p = pathlib.Path('/etc/xrdp/xrdp.ini')
+          txt = p.read_text()
+
+          def set_in(txt, section, key, value):
+              m = re.search(r'(?sm)^\[' + re.escape(section) + r'\]$.*?(?=^\[' + r'|^\Z)', txt)
+              if not m:
+                  print('missing section', section)
+                  return txt
+              block = m.group(0)
+              if re.search(r'(?m)^' + re.escape(key) + r'=.*$', block):
+                  block = re.sub(r'(?m)^' + re.escape(key) + r'=.*$', key + '=' + value, block, count=1)
+              else:
+                  block = block.rstrip('\n') + '\n' + key + '=' + value + '\n'
+              return txt[:m.start()] + block + txt[m.end():]
+
+          txt = set_in(txt, 'Globals', 'hidelogwindow', 'true')
+          txt = set_in(txt, 'Globals', 'ls_title', 'Ubuntu 24.04  (abc)')
+          txt = set_in(txt, 'Globals', 'ls_top_window_bg_color', '2c001e')
+          txt = set_in(txt, 'Xorg', 'username', 'abc')
+          txt = set_in(txt, 'Xorg', 'password', '123')
+
+          # Drop every module except [Xorg] so there is only one session to pick
+          globals_block = re.search(r'(?sm)^\[Globals\].*?(?=^\[)', txt).group(0).rstrip('\n')
+          xorg_block = re.search(r'(?sm)^\[Xorg\].*?(?=^\[(?!Xorg\])|\Z)', txt).group(0).rstrip('\n')
+          p.write_text(globals_block + '\n\n' + xorg_block + '\n')
+          PY
+
+          # The login screen needs a user that actually has a session dir
+          sudo -u abc test -d /home/abc || true
 
           sudo systemctl enable xrdp
           sudo systemctl restart xrdp
           sleep 2
           sudo systemctl --no-pager --full status xrdp | head -n 20 || true
           sudo ss -ltnp | grep 3389 || true
+          echo '--- xrdp.ini (Xorg + Globals highlights) ---'
+          sudo grep -E '^\[|^username=|^password=|^ls_title=|^hidelogwindow=' /etc/xrdp/xrdp.ini || true
 
       - name: Connect the runner to Tailscale
         uses: tailscale/github-action@v2
@@ -325,20 +373,20 @@ jobs:
             echo "| Field | Value |"
             echo "|---|---|"
             echo "| RDP address | \`$IP:3389\` |"
-            echo "| Username | \`runner\` |"
-            echo "| Password | \`Ubuntu@RDP2026\` |"
+            echo "| Username | \`abc\` |"
+            echo "| Password | \`123\` |"
             echo ""
             echo "Install Tailscale on your device, log in with the **same account**, then connect an RDP client to the address above."
           } >> "$GITHUB_STEP_SUMMARY"
 
           echo "RDP address : $IP:3389"
-          echo "Username    : runner"
-          echo "Password    : Ubuntu@RDP2026"
+          echo "Username    : abc"
+          echo "Password    : 123"
 
       - name: Save connection info to the repository
         run: |
           IP=$(sudo tailscale ip -4 | head -n1)
-          printf 'address=%s:3389\nusername=runner\npassword=Ubuntu@RDP2026\n' "$IP" > connection.txt
+          printf 'address=%s:3389\nusername=abc\npassword=123\n' "$IP" > connection.txt
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add connection.txt
