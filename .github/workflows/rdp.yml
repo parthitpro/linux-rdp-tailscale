@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   desktop:
@@ -14,6 +14,9 @@ jobs:
     timeout-minutes: 360
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Set IST timezone and speed up APT
         run: |
           sudo ln -sf /usr/share/zoneinfo/Asia/Kolkata /etc/localtime
@@ -331,6 +334,16 @@ jobs:
           echo "RDP address : $IP:3389"
           echo "Username    : runner"
           echo "Password    : Ubuntu@RDP2026"
+
+      - name: Save connection info to the repository
+        run: |
+          IP=$(sudo tailscale ip -4 | head -n1)
+          printf 'address=%s:3389\nusername=runner\npassword=Ubuntu@RDP2026\n' "$IP" > connection.txt
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add connection.txt
+          git commit -m 'Update connection info [skip ci]' || true
+          git push || true
 
       - name: Keep the desktop alive
         run: |
