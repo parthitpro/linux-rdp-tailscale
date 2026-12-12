@@ -405,6 +405,9 @@ jobs:
             done
           } > /tmp/smoke.txt
 
+          # The child shell runs as abc, so give it a writable log file
+          sudo install -o abc -g abc -m 666 /dev/null /tmp/smoke-abc.txt
+
           sudo -H -u abc bash -c '
             export DISPLAY=:99
             Xvfb :99 -screen 0 1280x800x24 >/tmp/xvfb.log 2>&1 &
@@ -423,17 +426,18 @@ jobs:
               tail -n 10 /tmp/xvfb.log
               echo "=== dbus / xfconf probe ==="
               dbus-run-session -- xfconf-query -c xfce4-session -p /general/FailsafeSessionName
-            } >> /tmp/smoke.txt 2>&1
+            } >> /tmp/smoke-abc.txt 2>&1
             if pgrep -u abc -f xfwm4 >/dev/null; then
-              echo "RESULT=OK" >> /tmp/smoke.txt
+              echo "RESULT=OK" >> /tmp/smoke-abc.txt
             else
-              echo "RESULT=FAIL" >> /tmp/smoke.txt
+              echo "RESULT=FAIL" >> /tmp/smoke-abc.txt
             fi
             pkill -u abc -f xfce4-session
             pkill -u abc -f xfwm4
             kill $XPID 2>/dev/null
           '
 
+          sudo sh -c 'cat /tmp/smoke-abc.txt >> /tmp/smoke.txt'
           sudo cp /tmp/smoke.txt smoke.txt
           sudo chown runner:runner smoke.txt
           sudo rm -rf /home/abc/.cache/sessions
