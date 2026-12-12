@@ -295,14 +295,30 @@ jobs:
 
       - name: Configure xrdp session
         run: |
-          # XFCE is the session xrdp launches
+          # XFCE is the session xrdp launches.
+          # xrdp does NOT provide a D-Bus session bus, so xfconfd never starts and
+          # xfce4-session dies with "Unable to load a failsafe session". dbus-launch
+          # fixes that.
           cat > /tmp/abc.xsession <<'EOF'
           #!/bin/sh
           export XDG_SESSION_TYPE=x11
           export XDG_CURRENT_DESKTOP=XFCE
+          export XDG_CONFIG_DIRS=/etc/xdg
+          export XDG_DATA_DIRS=/usr/share:/usr/local/share
+
+          if [ -z "$XDG_RUNTIME_DIR" ] || [ ! -d "$XDG_RUNTIME_DIR" ]; then
+            export XDG_RUNTIME_DIR="/tmp/xdg-runtime-$(id -u)"
+            mkdir -p "$XDG_RUNTIME_DIR"
+            chmod 700 "$XDG_RUNTIME_DIR"
+          fi
+
           xset s off || true
           xset -dpms || true
           xset s noblank || true
+
+          if [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
+            exec dbus-launch --exit-with-session startxfce4
+          fi
           exec startxfce4
           EOF
           sudo install -o abc -g abc -m 755 /tmp/abc.xsession /home/abc/.xsession
@@ -310,6 +326,10 @@ jobs:
           # Give abc the Ubuntu-styled config prepared above
           sudo cp -a /home/runner/.config /home/abc/.config
           sudo chown -R abc:abc /home/abc/.config
+
+          # Sanity check: the failsafe channel must resolve inside a D-Bus session
+          command -v dbus-launch || sudo apt-get install -y dbus-x11
+          sudo -H -u abc dbus-run-session -- xfconf-query -c xfce4-session -p /general/FailsafeSessionName || true
 
           # Give xrdp access to the TLS key
           sudo adduser xrdp ssl-cert || true
@@ -337,7 +357,7 @@ jobs:
                   block = block.rstrip('\n') + '\n' + key + '=' + value + '\n'
               return txt[:m.start()] + block + txt[m.end():]
 
-          txt = set_in(txt, 'Globals', 'hidelogwindow', 'true')
+          txt = set_in(txt, 'Globals', 'hidelogwindow', 'false')
           txt = set_in(txt, 'Globals', 'ls_title', 'Ubuntu 24.04  (abc)')
           txt = set_in(txt, 'Globals', 'ls_top_window_bg_color', '2c001e')
           # "ask{base64}..." shows a normal editable field already filled in.
