@@ -340,8 +340,10 @@ jobs:
           txt = set_in(txt, 'Globals', 'hidelogwindow', 'true')
           txt = set_in(txt, 'Globals', 'ls_title', 'Ubuntu 24.04  (abc)')
           txt = set_in(txt, 'Globals', 'ls_top_window_bg_color', '2c001e')
-          txt = set_in(txt, 'Xorg', 'username', 'abc')
-          txt = set_in(txt, 'Xorg', 'password', '123')
+          # "ask{base64}..." shows a normal editable field already filled in.
+          # (A plain value would hide the field entirely, which is confusing.)
+          txt = set_in(txt, 'Xorg', 'username', 'ask{base64}YWJj')   # abc
+          txt = set_in(txt, 'Xorg', 'password', 'ask{base64}MTIz')   # 123
 
           # Drop only the alternative connection modules, keep every other section
           drop = {'Xvnc', 'X11rdp', 'vnc-any', 'sesman-any', 'neutrinordp-any', 'console'}
