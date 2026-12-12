@@ -1,0 +1,321 @@
+name: Ubuntu 24.04 Desktop over Tailscale (RDP)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    # GitHub-hosted runners are hard-capped at 6h. Stop a little early so the
+    # job cleanup is always graceful.
+    timeout-minutes: 360
+
+    steps:
+      - name: Set IST timezone and speed up APT
+        run: |
+          sudo ln -sf /usr/share/zoneinfo/Asia/Kolkata /etc/localtime
+          sudo sed -i 's/Prompt=.*/Prompt=never/' /etc/update-manager/release-upgrades
+          echo 'Acquire::Queue-Mode "host";' | sudo tee /etc/apt/apt.conf.d/99parallel
+          echo 'force-unsafe-io' | sudo tee /etc/dpkg/dpkg.cfg.d/force-unsafe-io
+
+      - name: Install XFCE, xrdp and essential tools
+        run: |
+          sudo apt-get update -y
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            xfce4 \
+            xfce4-terminal \
+            xfce4-goodies \
+            xorgxrdp \
+            xrdp \
+            dbus-x11 \
+            xorg \
+            xvfb \
+            x11-xserver-utils \
+            gedit \
+            thunar \
+            feh \
+            gnome-system-monitor \
+            gnome-calculator \
+            yaru-theme-gtk \
+            yaru-theme-icon \
+            ubuntu-wallpapers \
+            ubuntu-wallpapers-noble \
+            papirus-icon-theme \
+            fonts-ubuntu \
+            fonts-firacode \
+            fonts-dejavu-core \
+            git \
+            curl \
+            wget \
+            hwinfo \
+            build-essential \
+            lshw \
+            hdparm \
+            sysstat \
+            bzip2 \
+            cron \
+            at \
+            vim \
+            ed \
+            gawk \
+            bc \
+            ncal \
+            dnsutils \
+            net-tools \
+            iputils-ping \
+            p7zip-full \
+            zip \
+            unzip
+
+      - name: Install Google Chrome
+        run: |
+          wget -q https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          sudo dpkg -i google-chrome-stable_current_amd64.deb || sudo apt-get install -f -y
+          rm -f google-chrome-stable_current_amd64.deb
+
+      - name: Configure the Ubuntu 24.04 look (left dock, Yaru-dark, 12h clock)
+        run: |
+          mkdir -p /home/runner/.config/xfce4/xfconf/xfce-perchannel-xml
+
+          # 1. Yaru-dark theme, Yaru icons, Ubuntu fonts
+          cat << 'EOF' > /home/runner/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xsettings" version="1.0">
+            <property name="Net" type="empty">
+              <property name="ThemeName" type="string" value="Yaru-dark"/>
+              <property name="IconThemeName" type="string" value="Yaru"/>
+            </property>
+            <property name="Gtk" type="empty">
+              <property name="FontName" type="string" value="Ubuntu 11"/>
+              <property name="MonospaceFontName" type="string" value="Ubuntu Mono 13"/>
+            </property>
+          </channel>
+          EOF
+
+          # 2. Window titlebars and controls
+          cat << 'EOF' > /home/runner/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfwm4" version="1.0">
+            <property name="general" type="empty">
+              <property name="theme" type="string" value="Yaru-dark"/>
+              <property name="button_layout" type="string" value="O|HMC"/>
+              <property name="title_font" type="string" value="Ubuntu Bold 11"/>
+            </property>
+          </channel>
+          EOF
+
+          # 3. Top bar + full-height LEFT dock (p=5 = SNAP_POSITION_W)
+          cat << 'EOF' > /home/runner/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfce4-panel" version="1.0">
+            <property name="configver" type="int" value="2"/>
+            <property name="panels" type="array">
+              <value type="int" value="1"/>
+              <value type="int" value="2"/>
+            </property>
+            <property name="dark-mode" type="bool" value="true"/>
+            <property name="panel-1" type="empty">
+              <property name="position" type="string" value="p=6;x=0;y=0"/>
+              <property name="length" type="uint" value="100"/>
+              <property name="length-adjust" type="bool" value="false"/>
+              <property name="position-locked" type="bool" value="true"/>
+              <property name="size" type="uint" value="28"/>
+              <property name="plugin-ids" type="array">
+                <value type="int" value="1"/>
+                <value type="int" value="2"/>
+                <value type="int" value="3"/>
+                <value type="int" value="4"/>
+              </property>
+            </property>
+            <property name="panel-2" type="empty">
+              <property name="position" type="string" value="p=5;x=0;y=0"/>
+              <property name="length" type="uint" value="100"/>
+              <property name="length-adjust" type="bool" value="false"/>
+              <property name="position-locked" type="bool" value="true"/>
+              <property name="size" type="uint" value="56"/>
+              <property name="mode" type="uint" value="1"/>
+              <property name="plugin-ids" type="array">
+                <value type="int" value="5"/>
+                <value type="int" value="6"/>
+                <value type="int" value="7"/>
+                <value type="int" value="8"/>
+                <value type="int" value="9"/>
+                <value type="int" value="10"/>
+                <value type="int" value="11"/>
+              </property>
+            </property>
+            <property name="plugins" type="empty">
+              <property name="plugin-1" type="string" value="applicationsmenu">
+                <property name="button-title" type="string" value="Activities"/>
+                <property name="show-button-title" type="bool" value="true"/>
+                <property name="show-menu-icons" type="bool" value="true"/>
+              </property>
+              <property name="plugin-2" type="string" value="separator">
+                <property name="expand" type="bool" value="true"/>
+                <property name="style" type="uint" value="0"/>
+              </property>
+              <property name="plugin-3" type="string" value="clock">
+                <property name="digital-time-format" type="string" value="%a %d %b  %I:%M %p"/>
+                <property name="digital-format" type="string" value="%a %d %b  %I:%M %p"/>
+              </property>
+              <property name="plugin-4" type="string" value="actions"/>
+              <property name="plugin-5" type="string" value="launcher">
+                <property name="items" type="array">
+                  <value type="string" value="google-chrome.desktop"/>
+                </property>
+              </property>
+              <property name="plugin-6" type="string" value="launcher">
+                <property name="items" type="array">
+                  <value type="string" value="thunar.desktop"/>
+                </property>
+              </property>
+              <property name="plugin-7" type="string" value="launcher">
+                <property name="items" type="array">
+                  <value type="string" value="gedit.desktop"/>
+                </property>
+              </property>
+              <property name="plugin-8" type="string" value="launcher">
+                <property name="items" type="array">
+                  <value type="string" value="xfce4-terminal.desktop"/>
+                </property>
+              </property>
+              <property name="plugin-9" type="string" value="tasklist">
+                <property name="show-labels" type="bool" value="false"/>
+                <property name="grouping" type="bool" value="true"/>
+              </property>
+              <property name="plugin-10" type="string" value="separator">
+                <property name="expand" type="bool" value="true"/>
+                <property name="style" type="uint" value="0"/>
+              </property>
+              <property name="plugin-11" type="string" value="applicationsmenu">
+                <property name="button-icon" type="string" value="view-app-grid-symbolic"/>
+                <property name="show-button-title" type="bool" value="false"/>
+              </property>
+            </property>
+          </channel>
+          EOF
+
+          # 4. Official Ubuntu 24.04 "Noble Numbat" dark wallpaper
+          WALLPAPER="/usr/share/backgrounds/Numbat_wallpaper_dimmed_3480x2160.png"
+          cat << EOF > /home/runner/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfce4-desktop" version="1.0">
+            <property name="backdrop" type="empty">
+              <property name="screen0" type="empty">
+                <property name="monitor0" type="empty">
+                  <property name="image-path" type="string" value="$WALLPAPER"/>
+                  <property name="last-image" type="string" value="$WALLPAPER"/>
+                  <property name="image-style" type="int" value="5"/>
+                  <property name="workspace0" type="empty">
+                    <property name="color-style" type="int" value="0"/>
+                    <property name="image-style" type="int" value="5"/>
+                    <property name="last-image" type="string" value="$WALLPAPER"/>
+                  </property>
+                </property>
+              </property>
+            </property>
+          </channel>
+          EOF
+
+          # 5. Ubuntu-style dark terminal
+          mkdir -p /home/runner/.config/xfce4/terminal
+          cat << 'EOF' > /home/runner/.config/xfce4/terminal/terminalrc
+          [Configuration]
+          FontName=Ubuntu Mono 13
+          ColorPalette=#2e3436;#cc0000;#4e9a06;#c4a000;#3465a4;#75507b;#06989a;#d3d7cf;#555753;#ef2929;#8ae234;#fce94f;#729fcf;#ad7fa8;#34e2e2;#eeeeec
+          ColorForeground=#eeeeec
+          ColorBackground=#171421
+          ColorCursor=#eeeeec
+          TabActivityColor=#e95420
+          EOF
+
+          # 6. Panel styling (both XFCE panels are named "XfcePanelWindow")
+          mkdir -p /home/runner/.config/gtk-3.0
+          cat << 'EOF' > /home/runner/.config/gtk-3.0/gtk.css
+          #XfcePanelWindow,
+          .xfce4-panel {
+              background-color: #101010;
+              border-style: none;
+          }
+          #XfcePanelWindow button {
+              color: #dfdfdf;
+              font-weight: bold;
+              border-radius: 8px;
+              padding: 4px;
+          }
+          #XfcePanelWindow button:hover {
+              background-color: rgba(255, 255, 255, 0.12);
+          }
+          menu, .menu, .context-menu {
+              background-color: #1e1e1e;
+              color: #eeeeec;
+              border: 1px solid rgba(255, 255, 255, 0.12);
+              border-radius: 8px;
+              padding: 6px;
+          }
+          menu menuitem:hover, .menu menuitem:hover {
+              background-color: #E95420;
+              color: #ffffff;
+          }
+          EOF
+
+          chown -R runner:runner /home/runner/.config
+
+      - name: Configure xrdp session
+        run: |
+          # XFCE is the session xrdp launches
+          cat > /home/runner/.xsession <<'EOF'
+          #!/bin/sh
+          export XDG_SESSION_TYPE=x11
+          export XDG_CURRENT_DESKTOP=XFCE
+          exec startxfce4
+          EOF
+          chmod +x /home/runner/.xsession
+          chown runner:runner /home/runner/.xsession
+
+          # Allow the runner user, give xrdp access to the TLS key
+          sudo sed -i 's/^allowed_users=.*/allowed_users=anybody/' /etc/xrdp/xrdp.ini
+          sudo adduser xrdp ssl-cert || true
+
+          # Password for the runner account (only reachable inside your tailnet)
+          echo 'runner:Ubuntu@RDP2026' | sudo chpasswd
+          sudo passwd -u runner || true
+
+          sudo systemctl enable xrdp
+          sudo systemctl restart xrdp
+          sleep 2
+          sudo systemctl --no-pager --full status xrdp | head -n 20 || true
+          sudo ss -ltnp | grep 3389 || true
+
+      - name: Connect the runner to Tailscale
+        uses: tailscale/github-action@v2
+        with:
+          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+          args: --hostname=ubuntu-24-rdp
+
+      - name: Publish connection details
+        run: |
+          IP=$(sudo tailscale ip -4 | head -n1)
+          {
+            echo "### Ubuntu 24.04 desktop is online"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| RDP address | \`$IP:3389\` |"
+            echo "| Username | \`runner\` |"
+            echo "| Password | \`Ubuntu@RDP2026\` |"
+            echo ""
+            echo "Install Tailscale on your device, log in with the **same account**, then connect an RDP client to the address above."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "RDP address : $IP:3389"
+          echo "Username    : runner"
+          echo "Password    : Ubuntu@RDP2026"
+
+      - name: Keep the desktop alive
+        run: |
+          echo "Desktop is live for up to ~5h50m. Stop the workflow to shut it down."
+          sleep 21000
